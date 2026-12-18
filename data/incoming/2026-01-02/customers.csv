@@ -1,0 +1,6 @@
+customer_id,first_name,last_name,email,phone,city,region,segment,signup_date,marketing_opt_in
+C00777,Sarah,Anderson,sarah.anderson624@example.com,07277 766160,Newcastle,North,Corporate,2025-04-15,Y
+C04012,Noah,Anderson,NOAH.ANDERSON699@EXAMPLE.COM,07904 287931,York,North,Corporate,2020/10/13,N
+C06004,Amani,Patel,c06004@example.com,07236 122831,Manchester,North,Consumer,2026-01-02,N
+C06005,Brian,Patel,c06005@example.com,07303 485395,Cambridge,East,Consumer,2026-01-02,N
+C06006,Brian,Smith,c06006@example.com,07695 156819,Exeter,West,Consumer,2026-01-02,N

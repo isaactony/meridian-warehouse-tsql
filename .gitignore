@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+.ipynb_checkpoints/
+spark-warehouse/
+metastore_db/
+derby.log
+.pytest_cache/
+.env

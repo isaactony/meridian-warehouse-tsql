@@ -1,0 +1,17 @@
+store_id,store_name,channel,city,region,open_date,floor_area_sqm
+ST001,Meridian Leeds,Store,Leeds,North,2015-04-13,1576
+ST002,Meridian Manchester,Store,Manchester,North,2016-07-25,869
+ST003,Meridian Newcastle,Store,Newcastle,North,2021-02-11,806
+ST004,Meridian York,Store,York,North,2015-05-11,572
+ST005,Meridian Brighton,Store,Brighton,South,2017-08-10,558
+ST006,Meridian Southampton,Store,Southampton,South,2022-04-15,2168
+ST007,Meridian Portsmouth,Store,Portsmouth,South,2021-08-10,1589
+ST008,Meridian Norwich,Store,Norwich,East,2016-10-15,2181
+ST009,Meridian Cambridge,Store,Cambridge,East,2016-09-28,1331
+ST010,Meridian Colchester,Store,Colchester,East,2016-01-15,2006
+ST011,Meridian Bristol,Store,Bristol,West,2018-11-09,1533
+ST012,Meridian Exeter,Store,Exeter,West,2021-01-05,961
+ST013,Meridian Birmingham,Store,Birmingham,Central,2021-03-11,1650
+ST014,Meridian Leicester,Store,Leicester,Central,2019-01-21,1237
+ST015,Meridian Coventry,Store,Coventry,Central,2015-07-07,1383
+ST016,Meridian Online,Online,Online,National,2018-03-01,
