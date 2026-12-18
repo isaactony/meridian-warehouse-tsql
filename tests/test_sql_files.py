@@ -80,3 +80,14 @@ def test_run_load_wraps_star_schema_changes_in_one_transaction():
     for proc in ("usp_load_dim_customer", "usp_load_dim_product", "usp_load_fact_sales"):
         assert begin < body.index(proc) < commit, proc
     assert "ROLLBACK TRANSACTION" in body and "THROW" in body
+
+
+@pytest.mark.parametrize("name", FILES)
+def test_no_variable_assigned_from_a_query_that_reads_a_variable(name):
+    # Fabric Warehouse fails these with error 16546 ("Queries referencing variables are not supported
+    # in distributed processing mode"): SET @a = (SELECT ... WHERE x = @b) or SELECT @a = ... WHERE x = @b
+    code = code_only(read(name))
+    for m in re.finditer(r"SET\s+@\w+\s*=\s*\((\s*SELECT\b.*?)\);", code, re.I | re.S):
+        assert "@" not in m.group(1), f"{name}: {m.group(0)[:120]}"
+    for m in re.finditer(r"SELECT\s+@\w+\s*=([^;]*?\bFROM\b[^;]*)", code, re.I | re.S):
+        assert "@" not in m.group(1), f"{name}: {m.group(0)[:120]}"

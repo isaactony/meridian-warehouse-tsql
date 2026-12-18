@@ -109,22 +109,23 @@ END;
 GO
 
 -- Loads every daily folder under incoming/ that has not been loaded yet, oldest first.
--- The list of folders comes from meta.config (incoming_folders), which the deploy script fills
--- from the files it uploads, because T-SQL cannot list a OneLake folder.
+-- The folder names come from meta.incoming_folder, which the deploy script fills from the files it uploads.
 CREATE OR ALTER PROCEDURE dw.usp_run_pending
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    DECLARE @list varchar(1000) = (SELECT MAX(config_value) FROM meta.config WHERE config_key = 'incoming_folders');
-    DECLARE @day varchar(20) = '', @folder varchar(100), @load_date date;
+    DECLARE @day varchar(20), @folder varchar(100), @load_date date;
 
     WHILE 1 = 1
     BEGIN
-        -- the oldest day after the previous one that has not been loaded yet
-        SET @day = (SELECT MIN(TRIM(value)) FROM STRING_SPLIT(@list, ',')
-                    WHERE TRIM(value) > @day
-                      AND NOT EXISTS (SELECT 1 FROM meta.load_history WHERE folder = 'incoming/' + TRIM(value)));
+        -- the oldest folder not loaded yet. A successful load adds it to meta.load_history, which moves
+        -- the loop on, and a failed load raises an error, which stops it.
+        -- (Fabric Warehouse refuses a query that reads a variable while assigning one, so the
+        -- condition here deliberately uses only tables.)
+        SET @day = (SELECT MIN(i.folder_day)
+                    FROM meta.incoming_folder AS i
+                    WHERE NOT EXISTS (SELECT 1 FROM meta.load_history AS h WHERE h.folder = 'incoming/' + i.folder_day));
         IF @day IS NULL BREAK;
         SET @folder = 'incoming/' + @day;
         SET @load_date = TRY_CONVERT(date, @day, 23);

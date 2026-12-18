@@ -25,6 +25,13 @@ CREATE TABLE meta.load_history (
     loaded_at datetime2(6) NOT NULL
 );
 GO
+-- the daily folders that exist in lh_landing/Files/incoming, written by the deploy script
+-- (T-SQL cannot list a OneLake folder, so the list has to be handed to it)
+IF OBJECT_ID('meta.incoming_folder') IS NULL
+CREATE TABLE meta.incoming_folder (
+    folder_day varchar(20) NOT NULL
+);
+GO
 IF OBJECT_ID('meta.etl_run_log') IS NULL
 CREATE TABLE meta.etl_run_log (
     run_id            bigint IDENTITY,

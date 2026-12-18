@@ -12,8 +12,9 @@ What it does, in order:
   2. creates the lakehouse lh_landing (file landing zone) and the warehouse wh_meridian, if missing
   3. uploads data/raw and data/incoming/<day> from GitHub into lh_landing/Files
   4. runs every file in sql/ in name order, batch by batch (batches are split on GO lines)
-  5. writes meta.config: where the files are, which daily folders exist, the data-quality limit
-  6. with load=True, loads the history (raw) and then every pending daily folder
+  5. writes meta.config (where the files are, the data-quality limit) and meta.incoming_folder
+  6. creates or updates the pipeline pl_daily_load (a Stored procedure activity)
+  7. with load=True, loads the history (raw) and then every pending daily folder
 
 Nothing here holds a secret. The notebook's own identity signs every call, through notebookutils.
 """
@@ -172,6 +173,63 @@ def query(conn, sql):
     return [dict(zip(cols, row)) for row in cur.fetchall()]
 
 
+# ------------------------------------------------------------------ pipeline
+PIPELINE = "pl_daily_load"
+
+
+def pipeline_definition(ws, wh, server):
+    """A Data Pipeline with one Stored procedure activity that runs dw.usp_run_pending on wh_meridian."""
+    return {"properties": {
+        "description": "Loads every daily folder in lh_landing that has not been loaded yet",
+        "activities": [{
+            "name": "Load pending daily files",
+            "type": "SqlServerStoredProcedure",
+            "dependsOn": [],
+            "policy": {"timeout": "0.01:00:00", "retry": 1, "retryIntervalInSeconds": 60,
+                       "secureOutput": False, "secureInput": False},
+            "linkedService": {
+                "name": WAREHOUSE,
+                "properties": {
+                    "annotations": [],
+                    "type": "DataWarehouse",
+                    "typeProperties": {"endpoint": server, "artifactId": wh, "workspaceId": ws},
+                },
+            },
+            "typeProperties": {"storedProcedureName": "[dw].[usp_run_pending]"},
+        }],
+    }}
+
+
+def ensure_pipeline(client, ws, wh, server):
+    import base64
+    import json
+    payload = base64.b64encode(json.dumps(pipeline_definition(ws, wh, server)).encode()).decode()
+    definition = {"parts": [{"path": "pipeline-content.json", "payload": payload, "payloadType": "InlineBase64"}]}
+    items = client.get(f"/v1/workspaces/{ws}/items?type=DataPipeline").json()["value"]
+    existing = next((i["id"] for i in items if i["displayName"] == PIPELINE), None)
+    if existing:
+        _wait(client, client.post(f"/v1/workspaces/{ws}/items/{existing}/updateDefinition",
+                                  json={"definition": definition}))
+        return existing
+    _wait(client, client.post(f"/v1/workspaces/{ws}/items",
+                              json={"displayName": PIPELINE, "type": "DataPipeline", "definition": definition}))
+    items = client.get(f"/v1/workspaces/{ws}/items?type=DataPipeline").json()["value"]
+    return next(i["id"] for i in items if i["displayName"] == PIPELINE)
+
+
+def run_pipeline(client, ws, pipeline_id, timeout_s=900):
+    """Start the pipeline and wait for it to finish. Returns the final job status."""
+    r = client.post(f"/v1/workspaces/{ws}/items/{pipeline_id}/jobs/instances?jobType=Pipeline")
+    url = r.headers["Location"]
+    url = url[url.index("/v1/"):]
+    for _ in range(timeout_s // 10):
+        time.sleep(10)
+        job = client.get(url).json()
+        if job.get("status") in ("Completed", "Failed", "Cancelled", "Deduped"):
+            return job
+    return job
+
+
 # ------------------------------------------------------------------ entry point
 def deploy(load=False, ref="main", upload=True):
     fabric, client = _client()
@@ -181,17 +239,28 @@ def deploy(load=False, ref="main", upload=True):
     server = client.get(f"/v1/workspaces/{ws}/warehouses/{wh}").json()["properties"]["connectionString"]
     print(f"workspace {ws}\nlakehouse {lh}\nwarehouse {wh}\nserver    {server}")
 
-    days = upload_landing_files(ws, lh, ref) if upload else []
-    print(f"uploaded raw files and {len(days)} daily folders")
+    if upload:
+        days = upload_landing_files(ws, lh, ref)
+        print(f"uploaded raw files and {len(days)} daily folders")
+    else:
+        days = sorted(i["name"] for i in _gh("data/incoming", ref) if i["type"] == "dir")
 
     conn = connect(server)
     for name, text in sql_files(ref):
         run_script(conn, name, text)
     set_config(conn, {
         "landing_root": f"https://onelake.dfs.fabric.microsoft.com/{ws}/{lh}/Files",
-        "incoming_folders": ",".join(days),
         "max_orphan_pct": MAX_ORPHAN_PCT,
     })
+
+    if days:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM meta.incoming_folder")
+        for day in days:
+            cur.execute("INSERT INTO meta.incoming_folder (folder_day) VALUES (?)", day)
+
+    pipeline_id = ensure_pipeline(client, ws, wh, server)
+    print(f"pipeline  {pipeline_id}")
 
     if load:
         t = time.time()
@@ -202,4 +271,5 @@ def deploy(load=False, ref="main", upload=True):
         print(f"daily loads: {time.time() - t:.1f}s")
         for row in query(conn, "SELECT * FROM rpt.v_load_runs ORDER BY run_id"):
             print(row)
-    return {"workspace": ws, "lakehouse": lh, "warehouse": wh, "server": server, "conn": conn}
+    return {"workspace": ws, "lakehouse": lh, "warehouse": wh, "server": server, "pipeline": pipeline_id,
+            "conn": conn, "client": client}
