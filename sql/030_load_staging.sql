@@ -3,8 +3,9 @@
 -- so the same procedures work in any workspace without editing the code.
 
 -- Copies every file that matches @file_pattern in one landing folder into one stg table.
--- A folder does not always have every file (products only arrive on days when a product changed),
--- so a missing file is logged and skipped instead of failing the load.
+-- A folder does not always have every file (products only arrive on days when a product changed).
+-- A pattern that matches nothing loads 0 rows without an error, so that is logged as 'No file',
+-- and any other COPY error is logged as 'Failed' and raised so the load stops.
 CREATE OR ALTER PROCEDURE stg.usp_copy_file
     @folder       varchar(100),
     @table_name   varchar(100),
@@ -28,11 +29,12 @@ BEGIN
         EXEC sp_executesql @copy;
         EXEC sp_executesql @count, N'@n int OUTPUT', @n = @rows OUTPUT;
         INSERT INTO meta.copy_log (folder, table_name, file_path, rows_in, status, message, copied_at)
-        VALUES (@folder, @table_name, @path, @rows, 'Loaded', NULL, SYSUTCDATETIME());
+        VALUES (@folder, @table_name, @path, @rows, CASE WHEN @rows = 0 THEN 'No file' ELSE 'Loaded' END, NULL, SYSUTCDATETIME());
     END TRY
     BEGIN CATCH
         INSERT INTO meta.copy_log (folder, table_name, file_path, rows_in, status, message, copied_at)
-        VALUES (@folder, @table_name, @path, 0, 'Skipped', LEFT(ERROR_MESSAGE(), 4000), SYSUTCDATETIME());
+        VALUES (@folder, @table_name, @path, 0, 'Failed', LEFT(ERROR_MESSAGE(), 4000), SYSUTCDATETIME());
+        THROW;
     END CATCH
 END;
 GO
