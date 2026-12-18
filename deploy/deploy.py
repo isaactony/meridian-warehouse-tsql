@@ -12,7 +12,7 @@ What it does, in order:
   2. creates the lakehouse lh_landing (file landing zone) and the warehouse wh_meridian, if missing
   3. uploads data/raw and data/incoming/<day> from GitHub into lh_landing/Files
   4. runs every file in sql/ in name order, batch by batch (batches are split on GO lines)
-  5. writes meta.config: where the files are, which daily folders exist, the data-quality limit
+  5. writes meta.config (where the files are, the data-quality limit) and meta.incoming_folder
   6. with load=True, loads the history (raw) and then every pending daily folder
 
 Nothing here holds a secret. The notebook's own identity signs every call, through notebookutils.
@@ -181,17 +181,25 @@ def deploy(load=False, ref="main", upload=True):
     server = client.get(f"/v1/workspaces/{ws}/warehouses/{wh}").json()["properties"]["connectionString"]
     print(f"workspace {ws}\nlakehouse {lh}\nwarehouse {wh}\nserver    {server}")
 
-    days = upload_landing_files(ws, lh, ref) if upload else []
-    print(f"uploaded raw files and {len(days)} daily folders")
+    if upload:
+        days = upload_landing_files(ws, lh, ref)
+        print(f"uploaded raw files and {len(days)} daily folders")
+    else:
+        days = sorted(i["name"] for i in _gh("data/incoming", ref) if i["type"] == "dir")
 
     conn = connect(server)
     for name, text in sql_files(ref):
         run_script(conn, name, text)
     set_config(conn, {
         "landing_root": f"https://onelake.dfs.fabric.microsoft.com/{ws}/{lh}/Files",
-        "incoming_folders": ",".join(days),
         "max_orphan_pct": MAX_ORPHAN_PCT,
     })
+
+    if days:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM meta.incoming_folder")
+        for day in days:
+            cur.execute("INSERT INTO meta.incoming_folder (folder_day) VALUES (?)", day)
 
     if load:
         t = time.time()
