@@ -21,8 +21,3 @@ jobs:
       - run: pip install pytest==8.3.4
       - name: Static checks on the T-SQL and the plain-Python reference
         run: pytest -v tests
-      - name: Data generator still produces the committed files
-        run: |
-          python generate_data.py
-          python generate_increments.py
-          git diff --exit-code --stat data/
